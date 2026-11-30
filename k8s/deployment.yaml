@@ -23,6 +23,14 @@ spec:
               value: adsblol
             - name: FLIGHT_CACHE_SECONDS       # adsb.lol: 500 requests/day per IP without a key
               value: "60"
+            # Cloud SQL connection budget (db-f1-micro: ~14 usable of 25):
+            # maxReplicas (hpa.yaml) x WEB_CONCURRENCY x DB_POOL_SIZE = 6 x 1 x 2 = 12
+            - name: WEB_CONCURRENCY            # gunicorn workers per pod (4 threads each)
+              value: "1"
+            - name: DB_POOL_SIZE
+              value: "2"
+            - name: DB_MAX_OVERFLOW
+              value: "0"
           envFrom:
             - secretRef:
                 name: flightwatch-secrets    # INSTANCE_CONNECTION_NAME, DB_*, optional ADSBLOL_API_KEY

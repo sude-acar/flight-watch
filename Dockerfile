@@ -16,5 +16,6 @@ RUN useradd --create-home appuser && mkdir instance && chown appuser instance
 USER appuser
 
 EXPOSE 8080
-# 2 workers x 4 threads per pod; scale out with more pods (HPA), not more workers.
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers 2 --threads 4 --timeout 30 --access-logfile - run:app"]
+# WEB_CONCURRENCY workers (default 2) x 4 threads per pod; scale out with more pods
+# (HPA), not more workers. Each worker has its own DB pool, see app.pool_options().
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers ${WEB_CONCURRENCY:-2} --threads 4 --timeout 30 --access-logfile - run:app"]

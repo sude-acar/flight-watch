@@ -164,7 +164,19 @@ Pods need a shared database: on GKE the app must use Cloud SQL
 | Kubernetes service account | `flightwatch` (`k8s/serviceaccount.yaml`), used by the Deployment | in repo |
 | Link between the two | `roles/iam.workloadIdentityUser` (step 3) | granted (stays when the cluster is deleted) |
 
-The HPA keeps average CPU near 60 % of the 250m request with 2–10 pods.
+The HPA keeps average CPU near 60 % of the 250m request with 2–6 pods.
+
+**Cloud SQL connection budget** (issue #5): `db-f1-micro` allows 25 connections; 3 are
+reserved for superusers and Cloud SQL itself uses ~8, so about **14** are left for the
+app (and for us from laptops). Every gunicorn worker has its own pool, so
+
+    maxReplicas × WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW) = 6 × 1 × (2 + 0) = 12
+
+must stay under 14; `tests/test_db_pool.py` checks this against the k8s files. A
+request that waits more than `DB_POOL_TIMEOUT` (10 s) for a connection, or that
+PostgreSQL turns away as full (53300), gets **503 "database busy"** with `Retry-After`
+instead of a 500. To scale further, raise the Cloud SQL tier or add a connection pooler
+first, then `maxReplicas`.
 Watch it during a load test with `kubectl get hpa flightwatch --watch`.
 
 **Cost:** the cluster fee is covered by the GKE free tier (one Autopilot cluster per
