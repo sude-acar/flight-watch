@@ -1,4 +1,5 @@
-# Autoscaling: keep average CPU near 60% of the request, between 2 and 10 pods.
+# Autoscaling: keep average CPU near 60% of the request, between 2 and 6 pods.
+# maxReplicas is capped by the Cloud SQL connection budget (see deployment.yaml).
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -9,7 +10,7 @@ spec:
     kind: Deployment
     name: flightwatch
   minReplicas: 2
-  maxReplicas: 10
+  maxReplicas: 6
   metrics:
     - type: Resource
       resource:

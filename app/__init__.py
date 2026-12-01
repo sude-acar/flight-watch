@@ -7,6 +7,7 @@ import os
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify
+from sqlalchemy import exc as sa_exc
 from sqlalchemy import text
 
 from .models import db
@@ -25,9 +26,12 @@ def create_app(config=None):
         # Cloud SQL: connect through the Cloud SQL Python Connector, which opens
         # an encrypted, IAM-authorised connection (no IP allow-list, no proxy).
         app.config["SQLALCHEMY_DATABASE_URI"] = "postgresql+pg8000://"
-        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"creator": _cloud_sql_creator(instance)}
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"creator": _cloud_sql_creator(instance),
+                                                   **pool_options()}
     else:
         app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", "sqlite:///flightwatch.db")
+        if app.config["SQLALCHEMY_DATABASE_URI"].startswith("postgresql"):
+            app.config["SQLALCHEMY_ENGINE_OPTIONS"] = pool_options()
     # Reuse a flight data fetch for this many seconds (0 = no cache).
     # OPENSKY_CACHE_SECONDS is the old name, still read for existing .env files.
     app.config["FLIGHT_CACHE_SECONDS"] = int(
@@ -63,6 +67,21 @@ def create_app(config=None):
             return jsonify(status="error", database=db.engine.dialect.name), 503
         return jsonify(status="ok", database=db.engine.dialect.name), 200
 
+    # Database full or pool exhausted: tell the client to retry instead of a 500.
+    @app.errorhandler(sa_exc.TimeoutError)      # no free connection in our pool
+    def pool_exhausted(_):
+        """All of this worker's connections are busy (waited DB_POOL_TIMEOUT)."""
+        return jsonify(error="database busy, try again"), 503, {"Retry-After": "5"}
+
+    @app.errorhandler(sa_exc.DatabaseError)
+    def database_error(exc):
+        """PostgreSQL refused a new connection (53300: too many connections);
+        any other database error stays a 500."""
+        if "53300" in str(exc):
+            return jsonify(error="database busy, try again"), 503, {"Retry-After": "5"}
+        app.logger.exception("database error")
+        return jsonify(error="internal server error"), 500
+
     # Return JSON (not HTML) for errors Flask raises itself, e.g. unknown URLs.
     @app.errorhandler(404)
     def not_found(_):
@@ -79,6 +98,25 @@ def create_app(config=None):
         db.create_all()
 
     return app
+
+
+def pool_options():
+    """Connection pool limits for PostgreSQL (Cloud SQL); not used for SQLite.
+
+    Cloud SQL db-f1-micro allows 25 connections, of which ~14 are left for us
+    (3 reserved for superusers, ~8 used by Cloud SQL itself). Every gunicorn
+    worker has its own pool, so the total is
+        pods x workers per pod x (DB_POOL_SIZE + DB_MAX_OVERFLOW)
+    and must stay below that (see k8s/deployment.yaml and k8s/hpa.yaml).
+    A request that waits longer than DB_POOL_TIMEOUT for a connection gets 503.
+    """
+    return {
+        "pool_size": int(os.getenv("DB_POOL_SIZE", "2")),
+        "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "0")),
+        "pool_timeout": float(os.getenv("DB_POOL_TIMEOUT", "10")),
+        "pool_pre_ping": True,     # drop connections Cloud SQL closed (e.g. after a restart)
+        "pool_recycle": 1800,      # renew connections every 30 min
+    }
 
 
 def _cloud_sql_creator(instance):

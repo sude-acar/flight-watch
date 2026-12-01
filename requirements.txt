@@ -6,3 +6,4 @@ airportsdata>=20240101
 gunicorn>=22.0
 cloud-sql-python-connector[pg8000]>=1.12
 pytest>=8.0
+PyYAML>=6.0          # tests read the k8s files
