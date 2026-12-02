@@ -37,11 +37,21 @@ spec:
           resources:                         # HPA scales on CPU relative to this request
             requests: {cpu: 250m, memory: 512Mi}
             limits: {cpu: 500m, memory: 512Mi}
-          readinessProbe:
+          # Probes (issue #5, fix 3). /healthz doesn't touch the DB, so a slow answer
+          # means the pod's threads are busy, not that it's broken. A busy pod should
+          # leave the Service for a while (readiness), not be restarted (liveness).
+          startupProbe:                      # up to 60 s to boot; liveness waits for this
             httpGet: {path: /healthz, port: 8080}
-            initialDelaySeconds: 5
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:                    # out of the Service after ~30 s of slow answers
+            httpGet: {path: /healthz, port: 8080}
             periodSeconds: 10
-          livenessProbe:
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:                     # restart only after ~2 min of no answer
             httpGet: {path: /healthz, port: 8080}
-            initialDelaySeconds: 15
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
