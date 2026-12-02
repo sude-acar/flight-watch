@@ -93,9 +93,19 @@ def create_app(config=None):
         """Known URL but wrong HTTP method, e.g. PATCH /watches."""
         return jsonify(error="method not allowed"), 405
 
-    with app.app_context():
-        # Creates tables on first start; enough for our two-table schema.
+    @app.cli.command("init-db")
+    def init_db():
+        """Create the tables. Run once per new database: flask --app run init-db"""
         db.create_all()
+        print(f"tables ready ({db.engine.dialect.name})")
+
+    # On PostgreSQL (Cloud SQL) the app must not need the database to start: on
+    # GKE a new pod that found no free connection crashed here (issue #5, fix 2).
+    # Tables are created once with `init-db`. SQLite (local runs, tests) still
+    # creates them on start, which is harmless there.
+    if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+        with app.app_context():
+            db.create_all()
 
     return app
 

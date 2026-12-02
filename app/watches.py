@@ -4,14 +4,16 @@ plus live aircraft and stored history for a watch.
 Status code rules:
   400 - body is not JSON, or a required field is missing
   422 - fields are present but a value is invalid (e.g. latitude 95)
-  404 - no watch with that id
-  503 - the flight data source (adsb.lol or OpenSky) is unavailable
+  404 - no watch with that id (also when it is deleted during a request)
+  503 - the flight data source (adsb.lol or OpenSky) is unavailable,
+        or the database is busy
 """
 import re
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func
+from sqlalchemy.exc import DBAPIError
 
 from . import flightdata
 from .models import AircraftSnapshot, Watch, db, utcnow
@@ -125,7 +127,11 @@ def update_watch(watch_id):
 @bp.delete("/<int:watch_id>")
 def delete_watch(watch_id):
     """DELETE /watches/<id> - remove a watch and its snapshots (204)."""
-    watch = db.session.get(Watch, watch_id)
+    # Lock the watch row first (SELECT ... FOR UPDATE). A request to /aircraft
+    # that wants to store snapshots for it now waits until we commit, then finds
+    # the watch gone and answers 404, so no snapshot can slip in between the two
+    # DELETEs below (issue #5, fix 5). SQLite ignores FOR UPDATE.
+    watch = db.session.get(Watch, watch_id, with_for_update=True)
     if watch is None:
         return error("watch not found", 404)
     # One DELETE for all snapshots; the ORM cascade would delete them row by row,
@@ -172,6 +178,11 @@ def watch_aircraft(watch_id):
     if cached is not None:
         return jsonify([s.to_dict() for s in cached]), 200, {"X-Cache": "HIT"}
 
+    # Give the database connection back to the pool while we wait for the flight
+    # data source (up to ~30 s with retries); the pool has only 2 per worker
+    # (issue #5). close(), not rollback(): rollback would expire `watch`, and
+    # reading its fields in get_states() would take a connection again.
+    db.session.close()
     try:
         states = flightdata.get_states(watch)
     except flightdata.UnknownAirportError as exc:
@@ -182,7 +193,15 @@ def watch_aircraft(watch_id):
     now = utcnow()   # one timestamp per fetch, so the batch can be found again
     snapshots = [AircraftSnapshot(watch_id=watch.id, fetched_at=now, **s) for s in states]
     db.session.add_all(snapshots)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except DBAPIError:
+        # Any database error, not only IntegrityError: on Cloud SQL, pg8000 reports
+        # a foreign key violation as a plain DatabaseError (issue #5, fix 5).
+        db.session.rollback()
+        if db.session.get(Watch, watch_id) is None:
+            return error("watch not found", 404)   # deleted while we fetched flight data
+        raise   # the watch still exists, so this is a real problem: keep the 500
     return jsonify([s.to_dict() for s in snapshots]), 200, {"X-Cache": "MISS"}
 
 
