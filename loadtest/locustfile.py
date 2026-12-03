@@ -20,17 +20,23 @@ Delete race (issue #5, fix 5): a new watch gets /aircraft and DELETE at the
 same time. Both answers are correct: /aircraft 200 or 404 (watch deleted
 during the fetch), DELETE 204. A 500 on either is the old bug. Each race is
 one real flight data fetch, so the number of races per run is capped by
-RACE_LIMIT (default 40) to stay inside adsb.lol's daily limit.
+RACE_LIMIT (default 40) to stay inside adsb.lol's daily limit, and spread
+out: at most one race every RACE_INTERVAL seconds (default 8, so 40 races
+take ~5.5 min). Started all at once, they made adsb.lol answer 503 (issue #5
+re-test, 2026-12-03).
 """
 import os
 import random
+import time
 
 import gevent
 import requests
 from locust import HttpUser, between, events, task
 
 RACE_LIMIT = int(os.getenv("RACE_LIMIT", "40"))
+RACE_INTERVAL = float(os.getenv("RACE_INTERVAL", "8"))
 races_started = 0
+next_race_at = 0.0          # time.monotonic() when the next race may start
 
 
 def fail_503(resp):
@@ -59,6 +65,8 @@ shared_ids = []
 
 @events.test_start.add_listener
 def create_shared_watches(environment, **_):
+    global races_started, next_race_at
+    races_started, next_race_at = 0, 0.0      # also for a second run in the web UI
     for body in SHARED:
         r = requests.post(f"{environment.host}/watches", json=body, timeout=10)
         r.raise_for_status()
@@ -109,10 +117,12 @@ class WatchUser(HttpUser):
     @task(1)
     def delete_race(self):
         """/aircraft and DELETE on the same watch at the same time (see top)."""
-        global races_started
-        if races_started >= RACE_LIMIT:
+        global races_started, next_race_at
+        now = time.monotonic()
+        if races_started >= RACE_LIMIT or now < next_race_at:
             return
         races_started += 1
+        next_race_at = now + RACE_INTERVAL
         r = self.client.post("/watches", name="/watches [POST race]",
                              json={"name": "race", "kind": "airport", "airport": "LTFM"})
         if r.status_code != 201:
