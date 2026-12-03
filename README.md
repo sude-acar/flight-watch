@@ -126,6 +126,11 @@ The endpoint calls `flightdata.get_states(watch)`, which uses the source named i
 Project `dsai523-510708`, region `europe-west1` (same as Cloud SQL).
 
 ```bash
+# 0. Only for a NEW Cloud SQL database: create the tables once, from a laptop
+#    with the Cloud SQL settings in .env (flightwatch-db already has them).
+#    Pods don't create tables on start (issue #5).
+.venv/bin/flask --app run init-db
+
 # 1. Build and push the image to Artifact Registry
 gcloud artifacts repositories create flightwatch --repository-format=docker --location=europe-west1
 gcloud builds submit --tag europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v1
@@ -238,6 +243,16 @@ When `INSTANCE_CONNECTION_NAME` is set (see `.env.example`), the app connects wi
 [Cloud SQL Python Connector](https://github.com/GoogleCloudPlatform/cloud-sql-python-connector);
 otherwise it uses `DATABASE_URL`. The connector authorises with Google credentials, so
 there is no IP allow-list or proxy. Locally, run `gcloud auth application-default login` once.
+
+**Tables** are created once per database, not when the app starts, so a pod can start
+even when every connection is busy (issue #5). The tables already exist on
+`flightwatch-db`; for a new database run, with the Cloud SQL settings in `.env`:
+
+```bash
+.venv/bin/flask --app run init-db
+```
+
+With SQLite (local runs, tests) the tables are still created on start.
 
 The instance is **stopped when not in use** to save credits:
 
