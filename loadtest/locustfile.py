@@ -14,12 +14,39 @@ start. With the cache (FLIGHT_CACHE_SECONDS) each shared watch calls the source
 at most once per cache window, no matter how many users there are - the load
 lands on our pods and database, not on adsb.lol.
 Write traffic (create/update/delete) uses short-lived watches that never
-call /aircraft.
+call /aircraft, except the delete race below.
+
+Delete race (issue #5, fix 5): a new watch gets /aircraft and DELETE at the
+same time. Both answers are correct: /aircraft 200 or 404 (watch deleted
+during the fetch), DELETE 204. A 500 on either is the old bug. Each race is
+one real flight data fetch, so the number of races per run is capped by
+RACE_LIMIT (default 40) to stay inside adsb.lol's daily limit.
 """
+import os
 import random
 
+import gevent
 import requests
 from locust import HttpUser, between, events, task
+
+RACE_LIMIT = int(os.getenv("RACE_LIMIT", "40"))
+races_started = 0
+
+
+def fail_503(resp):
+    """Mark a 503 as failed, naming where it came from: our database
+    ("database busy, try again") or the flight data source ("flight data
+    unavailable: ..."). Both are 503 since issue #5, fix 1."""
+    try:
+        reason = resp.json().get("error", "")
+    except ValueError:                       # not JSON, e.g. from the load balancer
+        reason = ""
+    if reason.startswith("database busy"):
+        resp.failure("503 database busy")
+    elif reason.startswith("flight data unavailable"):
+        resp.failure("503 flight data source")
+    else:
+        resp.failure("503 other")
 
 SHARED = [
     {"name": "load LTFM", "kind": "airport", "airport": "LTFM"},
@@ -55,8 +82,8 @@ class WatchUser(HttpUser):
         wid = random.choice(shared_ids)
         with self.client.get(f"/watches/{wid}/aircraft", name="/watches/{id}/aircraft",
                              catch_response=True) as r:
-            if r.status_code == 503:   # flight data source refused: not our server failing
-                r.failure("503 from flight data source")
+            if r.status_code == 503:
+                fail_503(r)
 
     @task(3)
     def history(self):
@@ -78,3 +105,29 @@ class WatchUser(HttpUser):
         self.client.put(f"/watches/{wid}", name="/watches/{id} [PUT]",
                         json={"name": "tmp2", "kind": "aircraft", "icao24": "4bb1c2"})
         self.client.delete(f"/watches/{wid}", name="/watches/{id} [DELETE]")
+
+    @task(1)
+    def delete_race(self):
+        """/aircraft and DELETE on the same watch at the same time (see top)."""
+        global races_started
+        if races_started >= RACE_LIMIT:
+            return
+        races_started += 1
+        r = self.client.post("/watches", name="/watches [POST race]",
+                             json={"name": "race", "kind": "airport", "airport": "LTFM"})
+        if r.status_code != 201:
+            return
+        wid = r.json()["id"]
+
+        def aircraft():
+            with self.client.get(f"/watches/{wid}/aircraft", name="race /aircraft",
+                                 catch_response=True) as resp:
+                if resp.status_code in (200, 404):
+                    resp.success()           # 404: deleted during the fetch, correct
+                elif resp.status_code == 503:
+                    fail_503(resp)
+
+        fetch = gevent.spawn(aircraft)
+        gevent.sleep(random.uniform(0, 0.5))   # land in different parts of the fetch
+        self.client.delete(f"/watches/{wid}", name="race DELETE")
+        fetch.join()
