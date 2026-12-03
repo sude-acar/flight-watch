@@ -173,6 +173,13 @@ Pods need a shared database: on GKE the app must use Cloud SQL
 
 The HPA keeps average CPU near 60 % of the 250m request with 2–6 pods.
 
+**Moving pods without dropping requests** (issue #5): Autopilot removes and repacks
+nodes on its own, also under load. `k8s/pdb.yaml` lets it move only one pod at a time,
+and each pod stops gracefully: a 10 s `preStop` wait so the load balancer stops sending
+it new requests, then gunicorn finishes the requests it has (within the 45 s grace
+period). The liveness probe is a TCP check, so a pod that is busy but working isn't
+restarted; readiness still uses `/healthz`. `tests/test_k8s.py` checks these settings.
+
 **Cloud SQL connection budget** (issue #5): `db-f1-micro` allows 25 connections; 3 are
 reserved for superusers and Cloud SQL itself uses ~8, so about **14** are left for the
 app (and for us from laptops). Every gunicorn worker has its own pool, so
