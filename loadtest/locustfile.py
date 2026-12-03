@@ -32,6 +32,22 @@ from locust import HttpUser, between, events, task
 RACE_LIMIT = int(os.getenv("RACE_LIMIT", "40"))
 races_started = 0
 
+
+def fail_503(resp):
+    """Mark a 503 as failed, naming where it came from: our database
+    ("database busy, try again") or the flight data source ("flight data
+    unavailable: ..."). Both are 503 since issue #5, fix 1."""
+    try:
+        reason = resp.json().get("error", "")
+    except ValueError:                       # not JSON, e.g. from the load balancer
+        reason = ""
+    if reason.startswith("database busy"):
+        resp.failure("503 database busy")
+    elif reason.startswith("flight data unavailable"):
+        resp.failure("503 flight data source")
+    else:
+        resp.failure("503 other")
+
 SHARED = [
     {"name": "load LTFM", "kind": "airport", "airport": "LTFM"},
     {"name": "load LTFJ", "kind": "airport", "airport": "LTFJ"},
@@ -66,8 +82,8 @@ class WatchUser(HttpUser):
         wid = random.choice(shared_ids)
         with self.client.get(f"/watches/{wid}/aircraft", name="/watches/{id}/aircraft",
                              catch_response=True) as r:
-            if r.status_code == 503:   # flight data source refused: not our server failing
-                r.failure("503 from flight data source")
+            if r.status_code == 503:
+                fail_503(r)
 
     @task(3)
     def history(self):
@@ -109,7 +125,7 @@ class WatchUser(HttpUser):
                 if resp.status_code in (200, 404):
                     resp.success()           # 404: deleted during the fetch, correct
                 elif resp.status_code == 503:
-                    resp.failure("503 from flight data source")
+                    fail_503(resp)
 
         fetch = gevent.spawn(aircraft)
         gevent.sleep(random.uniform(0, 0.5))   # land in different parts of the fetch
