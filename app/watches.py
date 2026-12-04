@@ -193,6 +193,9 @@ def watch_aircraft(watch_id):
     now = utcnow()   # one timestamp per fetch, so the batch can be found again
     snapshots = [AircraftSnapshot(watch_id=watch.id, fetched_at=now, **s) for s in states]
     db.session.add_all(snapshots)
+    # Build the response before commit: commit expires the snapshots, and if the
+    # watch is deleted right after our commit, reading them again fails (500).
+    body = [s.to_dict() for s in snapshots]
     try:
         db.session.commit()
     except DBAPIError:
@@ -202,7 +205,7 @@ def watch_aircraft(watch_id):
         if db.session.get(Watch, watch_id) is None:
             return error("watch not found", 404)   # deleted while we fetched flight data
         raise   # the watch still exists, so this is a real problem: keep the 500
-    return jsonify([s.to_dict() for s in snapshots]), 200, {"X-Cache": "MISS"}
+    return jsonify(body), 200, {"X-Cache": "MISS"}
 
 
 @bp.get("/<int:watch_id>/history")
