@@ -37,3 +37,11 @@ def test_liveness_does_not_wait_in_the_request_queue():
     c = container(load("deployment.yaml"))
     assert "tcpSocket" in c["livenessProbe"]
     assert c["readinessProbe"]["httpGet"]["path"] == "/healthz"
+
+
+def test_keep_alive_outlasts_client_pauses():
+    """gunicorn's default keep-alive (2 s) closed connections that clients were
+    about to reuse: ~1.7 % "Remote end closed connection" in the GKE test, where
+    Locust waits 0.5-2 s between requests (issue #5)."""
+    m = re.search(r"--keep-alive (\d+)", open("Dockerfile").read())
+    assert m and int(m.group(1)) >= 60

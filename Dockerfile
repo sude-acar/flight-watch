@@ -18,4 +18,8 @@ USER appuser
 EXPOSE 8080
 # WEB_CONCURRENCY workers (default 2) x 4 threads per pod; scale out with more pods
 # (HPA), not more workers. Each worker has its own DB pool, see app.pool_options().
-CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers ${WEB_CONCURRENCY:-2} --threads 4 --timeout 30 --access-logfile - run:app"]
+# --keep-alive 75: gunicorn's default (2 s) closes an idle connection just as a client
+# may reuse it, and the client gets "Remote end closed connection" (~1.7 % of requests
+# in the issue #5 GKE test, where clients waited 0.5-2 s between requests). On shutdown
+# gunicorn answers with "Connection: close", so clients still move to other pods.
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers ${WEB_CONCURRENCY:-2} --threads 4 --timeout 30 --keep-alive 75 --access-logfile - run:app"]
