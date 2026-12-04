@@ -178,3 +178,21 @@ def test_no_connection_held_during_flight_data_fetch(app, monkeypatch):
     r = client.get(f"/watches/{wid}/aircraft")
     assert r.status_code == 200 and len(r.get_json()) == 1
     assert seen == [("airport", 0)]   # watch fields readable, no connection in use
+
+
+def test_watch_deleted_right_after_commit_is_200(app, monkeypatch):
+    """The watch is deleted just after our snapshots are saved: we still answer
+    with what we fetched instead of a 500 (issue #5, rare ObjectDeletedError)."""
+    client = app.test_client()
+    wid = new_watch(client)
+    real_commit = db.session.commit
+
+    def commit_then_someone_deletes():
+        real_commit()
+        with db.engine.begin() as other:   # what DELETE /watches/<id> does
+            other.execute(text("DELETE FROM aircraft_snapshots WHERE watch_id = :id"), {"id": wid})
+            other.execute(text("DELETE FROM watches WHERE id = :id"), {"id": wid})
+
+    monkeypatch.setattr(db.session, "commit", commit_then_someone_deletes)
+    r = client.get(f"/watches/{wid}/aircraft")
+    assert r.status_code == 200 and r.get_json()[0]["icao24"] == STATE["icao24"]

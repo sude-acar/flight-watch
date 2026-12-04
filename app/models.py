@@ -10,6 +10,11 @@ from flask_sqlalchemy import SQLAlchemy
 db = SQLAlchemy()
 
 
+def as_utc(moment):
+    """SQLite gives timestamps back without a time zone; they are UTC."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
 def utcnow():
     """Current time in UTC, used as the default for timestamps."""
     return datetime.now(timezone.utc)
@@ -71,4 +76,4 @@ class AircraftSnapshot(db.Model):
         """JSON shape returned by the API (same fields as the OpenSky client)."""
         return {"icao24": self.icao24, "callsign": self.callsign, "lat": self.lat,
                 "lon": self.lon, "altitude": self.altitude, "velocity": self.velocity,
-                "time": self.fetched_at.isoformat() if self.fetched_at else None}
+                "time": as_utc(self.fetched_at).isoformat() if self.fetched_at else None}
