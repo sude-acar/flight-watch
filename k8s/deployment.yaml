@@ -13,11 +13,19 @@ spec:
       labels: {app: flightwatch}
     spec:
       serviceAccountName: flightwatch      # Workload Identity -> Cloud SQL access (k8s/serviceaccount.yaml)
+      # Graceful stop when a pod is moved or scaled in (issue #5 re-test: ~260 dropped
+      # connections). preStop waits 10 s so the load balancer stops sending new
+      # requests first; then gunicorn gets SIGTERM and finishes the requests it has
+      # (its graceful timeout is 30 s). 10 + 30 < 45, so nothing is cut off.
+      terminationGracePeriodSeconds: 45
       containers:
         - name: api
           image: europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v1
           ports:
             - containerPort: 8080
+          lifecycle:
+            preStop:
+              sleep: {seconds: 10}
           env:
             - name: FLIGHT_SOURCE              # OpenSky blocks GCP IPs, so adsb.lol here
               value: adsblol
@@ -40,6 +48,9 @@ spec:
           # Probes (issue #5, fix 3). /healthz doesn't touch the DB, so a slow answer
           # means the pod's threads are busy, not that it's broken. A busy pod should
           # leave the Service for a while (readiness), not be restarted (liveness).
+          # Liveness only checks that gunicorn still accepts connections (TCP): under
+          # load /healthz waits in the same queue as other requests, and in the
+          # re-test that got a busy but working pod restarted.
           startupProbe:                      # up to 60 s to boot; liveness waits for this
             httpGet: {path: /healthz, port: 8080}
             periodSeconds: 2
@@ -51,7 +62,7 @@ spec:
             timeoutSeconds: 3
             failureThreshold: 3
           livenessProbe:                     # restart only after ~2 min of no answer
-            httpGet: {path: /healthz, port: 8080}
+            tcpSocket: {port: 8080}
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 6

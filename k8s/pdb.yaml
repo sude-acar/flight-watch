@@ -1,0 +1,11 @@
+# Let GKE Autopilot move at most one Flight Watch pod at a time when it removes or
+# repacks nodes (issue #5 re-test: it took 2 of 6 pods away at once under load).
+# It still can move pods, one by one; each one stops gracefully (deployment.yaml).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flightwatch
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {app: flightwatch}
