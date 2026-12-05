@@ -5,10 +5,11 @@ Users save **watches** on an airport, an area (bounding box) or a single aircraf
 and the app returns live traffic from the adsb.lol ADS-B feed (OpenSky as an alternative),
 stored in a cloud database.
 
-> Status: week 4 — all endpoints work locally (SQLite) and against Cloud SQL, and a
-> first GKE deploy worked (Workload Identity → Cloud SQL). `/aircraft` returns **live**
-> data from **adsb.lol** with a short database-backed cache; OpenSky blocks GCP, see
-> "Flight data sources".
+> Status: complete. Runs on GKE Autopilot (image `api:v4`) with Cloud SQL PostgreSQL
+> and CPU-based autoscaling (2–6 pods). Load tested on GKE: failures fell from 8.8 % to
+> 1.69 %, with no server errors or pod restarts in the final run
+> (see [loadtest/RESULTS.md](loadtest/RESULTS.md)). `/aircraft` returns **live** data
+> from **adsb.lol**; OpenSky blocks GCP, see "Flight data sources".
 
 ## Architecture
 
@@ -132,8 +133,9 @@ Project `dsai523-510708`, region `europe-west1` (same as Cloud SQL).
 .venv/bin/flask --app run init-db
 
 # 1. Build and push the image to Artifact Registry
+#    (use the same tag as `image:` in k8s/deployment.yaml)
 gcloud artifacts repositories create flightwatch --repository-format=docker --location=europe-west1
-gcloud builds submit --tag europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v1
+gcloud builds submit --tag europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v4
 
 # 2. Create the cluster (Autopilot has Workload Identity switched on)
 gcloud container clusters create-auto flightwatch --region=europe-west1

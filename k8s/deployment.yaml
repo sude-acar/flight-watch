@@ -20,7 +20,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: api
-          image: europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v1
+          image: europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v4
           ports:
             - containerPort: 8080
           lifecycle:
