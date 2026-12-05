@@ -5,7 +5,7 @@ Users save **watches** on an airport, an area (bounding box) or a single aircraf
 and the app returns live traffic from the adsb.lol ADS-B feed (OpenSky as an alternative),
 stored in a cloud database.
 
-> Status: complete. Runs on GKE Autopilot (image `api:v4`) with Cloud SQL PostgreSQL
+> Status: complete. Runs on GKE Autopilot with Cloud SQL PostgreSQL
 > and CPU-based autoscaling (2–6 pods). Load tested on GKE: failures fell from 8.8 % to
 > 1.69 %, with no server errors or pod restarts in the final run
 > (see [loadtest/RESULTS.md](loadtest/RESULTS.md)). `/aircraft` returns **live** data
