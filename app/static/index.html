@@ -15,12 +15,21 @@
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #f4f5f7; }
-    .layout { display: flex; height: 100vh; }
+    .layout { display: flex; height: 100vh; height: 100dvh; position: relative; }
     aside { width: 300px; padding: 16px; background: #fff; border-right: 1px solid #ddd; overflow-y: auto; }
     #map { flex: 1; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
+    h1 { font-size: 20px; margin: 0 0 4px; display: flex; justify-content: space-between; align-items: center; }
+    #fold { border: 1px solid #ccd; border-radius: 6px; background: #fff; color: #1f4e79; font: inherit; font-size: 13px; padding: 3px 9px; cursor: pointer; }
+    /* folded panel: only the title stays, the map gets the rest */
+    /* floats over the map's top-left corner (right of the zoom buttons) */
+    aside.folded { position: absolute; top: 10px; left: 54px; z-index: 1000; width: auto !important; height: auto !important;
+                   max-height: none !important; padding: 8px 12px !important; border: 0 !important; border-radius: 8px;
+                   box-shadow: 0 1px 6px rgba(0,0,0,.3); overflow: hidden; }
+    aside.folded > :not(h1) { display: none; }
+    aside.folded h1 { margin: 0; gap: 12px; }
     .sub { font-size: 13px; color: #666; margin-bottom: 16px; }
-    h2 { font-size: 14px; margin: 18px 0 8px; text-transform: uppercase; color: #555; }
+    summary { font-size: 14px; font-weight: 700; margin: 18px 0 8px; text-transform: uppercase; color: #555; cursor: pointer; user-select: none; }
+    summary::marker { color: #999; }
     ul { list-style: none; padding: 0; margin: 0; }
     li { padding: 8px 10px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
     li:hover { background: #eef2f7; }
@@ -31,7 +40,7 @@
     li button.armed { font-size: 12px; font-weight: 600; }
     .draw { padding: 6px; border: 1px dashed #1f4e79; border-radius: 5px; background: #fff; color: #1f4e79; font: inherit; cursor: pointer; }
     .draw.on { background: #1f4e79; color: #fff; }
-    .drawing, .drawing * { cursor: crosshair !important; }
+    .drawing, .drawing * { cursor: crosshair !important; touch-action: none !important; }
     .label { font-size: 12px; color: #777; margin: 4px 0 6px; }
     .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .examples button { padding: 4px 8px; border: 1px solid #c9d6e6; border-radius: 12px; background: #f3f7fc; color: #1f4e79; font: inherit; font-size: 12px; cursor: pointer; }
@@ -43,22 +52,42 @@
     form > button { padding: 7px; border: 0; border-radius: 5px; background: #1f4e79; color: #fff; font: inherit; cursor: pointer; }
     #status { font-size: 13px; margin-top: 14px; color: #444; min-height: 36px; }
     #status.error { color: #b00; }
+    .plane { background: none; border: 0; }
+    .info { user-select: text; -webkit-user-select: text; font-size: 13px; }
+    .info table { border-collapse: collapse; margin-bottom: 8px; }
+    .info th { text-align: left; color: #777; font-weight: normal; padding: 2px 10px 2px 0; }
+    .info td { font-weight: 600; }
+    .info .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .info button { padding: 5px 8px; border: 1px solid #c9d6e6; border-radius: 5px; background: #f3f7fc; color: #1f4e79; font: inherit; font-size: 12px; cursor: pointer; }
+    .plane svg { display: block; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
     @media (max-width: 700px) {
       .layout { flex-direction: column; }
-      aside { width: 100%; height: 45vh; border-right: 0; border-bottom: 1px solid #ddd; }
+      aside { width: 100%; height: auto; max-height: 50dvh; flex: none; padding: 12px 16px; border-right: 0; border-bottom: 1px solid #ddd; }
+      #map { min-height: 50dvh; }
+      .sub { margin-bottom: 4px; }
+      #status { margin-top: 8px; min-height: 0; }
+    }
+    /* phone turned sideways: keep the side panel, but narrower */
+    @media (max-height: 500px) and (orientation: landscape) {
+      .layout { flex-direction: row; }
+      aside { width: 260px; height: auto; max-height: none; padding: 10px 12px; }
+      #map { min-height: 0; }
     }
   </style>
 </head>
 <body>
 <div class="layout">
   <aside>
-    <h1>✈ Flight Watch</h1>
+    <h1><span>✈ Flight Watch</span><button type="button" id="fold" title="Hide or show the panel">Hide ▲</button></h1>
     <div class="sub">Pick a watch to see live aircraft. Refreshes every 20 s.</div>
 
-    <h2>Saved watches</h2>
+    <details open>
+    <summary>Saved watches</summary>
     <ul id="watches"><li><small>loading…</small></li></ul>
+    </details>
 
-    <h2>New watch</h2>
+    <details id="newbox" open>
+    <summary>New watch</summary>
     <div class="label">Presets</div>
     <div class="examples" id="examples"></div>
     <div class="label">Or enter your own</div>
@@ -70,12 +99,13 @@
         <option value="aircraft">One aircraft</option>
       </select>
       <input name="airport" placeholder="ICAO airport code, e.g. LTFM">
-      <input name="icao24" placeholder="ICAO24 hex, e.g. 4baa4e" hidden>
+      <input name="icao24" placeholder="ICAO24 hex, e.g. 4baa4e (not flight no.)" hidden>
       <button type="button" id="draw" class="draw" data-bbox hidden>▭ Draw area on map</button>
       <div class="row" data-bbox hidden><input name="lamin" placeholder="lat min"><input name="lamax" placeholder="lat max"></div>
       <div class="row" data-bbox hidden><input name="lomin" placeholder="lon min"><input name="lomax" placeholder="lon max"></div>
       <button>Add watch</button>
     </form>
+    </details>
 
     <div id="status"></div>
   </aside>
@@ -92,9 +122,53 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 }).addTo(map);
 const planes = L.layerGroup().addTo(map);
 let area = null, selected = null, timer = null;
+// Earlier positions per aircraft (icao24 -> [{lat, lon}], newest first), from the
+// watch's stored history and from our own refreshes. Used to point the plane icon.
+let seen = {};
+let openIcao = null;
+let allWatches = [];   // last list from GET /watches
+let creating = false;  // a POST /watches is on its way   // aircraft whose details popup is open
+
+// Details for a clicked aircraft. Text can be selected and copied; the button
+// saves a watch that follows this aircraft by its ICAO24 address.
+function planePopup(a) {
+  const div = document.createElement("div");
+  div.className = "info";
+  const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
+  div.innerHTML = `<table>` +
+    row("Flight", escapeHtml(a.callsign || "–")) +
+    row("ICAO24", escapeHtml(a.icao24)) +
+    row("Altitude", a.altitude != null ? Math.round(a.altitude) + " m" : "on ground") +
+    row("Speed", a.velocity != null ? Math.round(a.velocity * 3.6) + " km/h" : "–") +
+    row("Position", `${a.lat.toFixed(4)}, ${a.lon.toFixed(4)}`) +
+    `</table>`;
+  const btns = document.createElement("div");
+  btns.className = "btns";
+  const copy = document.createElement("button");
+  copy.textContent = "Copy flight no.";
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(a.callsign || a.icao24); copy.textContent = "Copied ✓"; }
+    catch { copy.textContent = "Select the text to copy"; }
+  };
+  const follow = document.createElement("button");
+  follow.textContent = "Watch this aircraft";
+  follow.onclick = () => createWatch({ name: a.callsign || a.icao24, kind: "aircraft", icao24: a.icao24 });
+  btns.append(copy, follow);
+  div.appendChild(btns);
+  return div;
+}
 const REFRESH_MS = 20000;   // the server cache (60 s on GKE) decides how often the flight data source is called
 
 const $ = (id) => document.getElementById(id);
+
+// Fold the side panel down to its title so the map gets the whole screen.
+$("fold").onclick = () => {
+  const folded = document.querySelector("aside").classList.toggle("folded");
+  $("fold").textContent = folded ? "Show ▼" : "Hide ▲";
+  const center = map.getCenter();
+  map.invalidateSize();
+  map.setView(center, map.getZoom(), { animate: false });   // keep the same area in view
+};
 function say(text, isError) {
   $("status").textContent = text;
   $("status").className = isError ? "error" : "";
@@ -127,6 +201,7 @@ async function loadWatches() {
     say(err.message, true);
     return;
   }
+  allWatches = watches;
   const list = $("watches");
   list.innerHTML = "";
   if (!watches.length) list.innerHTML = "<li><small>No watches yet, add one below.</small></li>";
@@ -172,7 +247,44 @@ async function removeWatch(w) {
 }
 
 // --- aircraft on the map ----------------------------------------------------
-function select(w) {
+async function loadHistory(w) {
+  seen = {};
+  try {
+    const { res, data } = await api(`/watches/${w.id}/history?limit=1000`);
+    if (!res.ok || !selected || selected.id !== w.id) return;
+    for (const r of data) {
+      if (r.lat == null || r.lon == null) continue;
+      // only recent positions: an old one could point a plane the wrong way
+      if (Date.now() - Date.parse(r.time) > 3 * 60 * 1000) continue;
+      (seen[r.icao24] ||= []).push({ lat: r.lat, lon: r.lon });
+    }
+  } catch { /* no history: aircraft stay circles */ }
+}
+
+// Compass bearing in degrees from p to q (0 = north, 90 = east).
+function bearing(p, q) {
+  const rad = Math.PI / 180;
+  const y = Math.sin((q.lon - p.lon) * rad) * Math.cos(q.lat * rad);
+  const x = Math.cos(p.lat * rad) * Math.sin(q.lat * rad) -
+            Math.sin(p.lat * rad) * Math.cos(q.lat * rad) * Math.cos((q.lon - p.lon) * rad);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
+// The newest earlier position that differs from `now`, or null.
+function previous(icao24, now) {
+  for (const p of seen[icao24] || []) {
+    if (Math.abs(p.lat - now.lat) > 1e-4 || Math.abs(p.lon - now.lon) > 1e-4) return p;
+  }
+  return null;
+}
+
+const PLANE = (deg) => L.divIcon({
+  className: "plane", iconSize: [32, 32], iconAnchor: [16, 16],
+  html: `<svg width="32" height="32" viewBox="0 0 24 24" style="transform: rotate(${deg}deg)">` +
+        `<path fill="#c0392b" stroke="#fff" stroke-width="0.9" d="M12 2c.8 0 1.3.9 1.3 2v5.2l7.7 4.6v2l-7.7-2.4v4.8l2.4 1.8V22L12 21l-3.7 1v-2l2.4-1.8v-4.8L3 16.8v-2l7.7-4.6V4c0-1.1.5-2 1.3-2z"/></svg>`,
+});
+
+async function select(w) {
   selected = w;
   loadWatches();
   clearArea();
@@ -182,6 +294,8 @@ function select(w) {
     map.fitBounds(area.getBounds());
   }
   clearInterval(timer);
+  await loadHistory(w);
+  if (!selected || selected.id !== w.id) return;
   showAircraft(true);
   timer = setInterval(() => { if (!document.hidden) showAircraft(false); }, REFRESH_MS);
 }
@@ -201,17 +315,34 @@ async function showAircraft(fit) {
   }
   // The user may have picked another watch while this request was on its way.
   if (!selected || selected.id !== id) return;
+  const keep = openIcao;
   planes.clearLayers();   // never leave old aircraft that look live
+  openIcao = keep;
+  let reopen = null;
   if (failure) { say(failure, true); return; }
 
   for (const a of body) {
     if (a.lat == null || a.lon == null) continue;
-    L.circleMarker([a.lat, a.lon], { radius: 6, color: "#c0392b", fillOpacity: 0.8 })
+    const now = { lat: a.lat, lon: a.lon };
+    const prev = previous(a.icao24, now);
+    // Known earlier position: a plane icon pointing where it is heading; else a circle.
+    const marker = prev
+      ? L.marker([a.lat, a.lon], { icon: PLANE(bearing(prev, now)) })
+      : L.circleMarker([a.lat, a.lon], { radius: 6, color: "#c0392b", fillOpacity: 0.8 });
+    const list = (seen[a.icao24] ||= []);
+    list.unshift(now);
+    list.length = Math.min(list.length, 20);
+    marker
       .bindTooltip(`<b>${escapeHtml(a.callsign || a.icao24)}</b><br>` +
                    `${a.altitude != null ? Math.round(a.altitude) + " m" : "on ground"}` +
                    `${a.velocity != null ? ", " + Math.round(a.velocity * 3.6) + " km/h" : ""}`)
+      .bindPopup(() => planePopup(a))
+      .on("popupopen", () => { openIcao = a.icao24; })
+      .on("popupclose", () => { if (openIcao === a.icao24) openIcao = null; })
       .addTo(planes);
+    if (a.icao24 === openIcao) reopen = marker;
   }
+  if (reopen) reopen.openPopup();   // keep the clicked aircraft's details open across refreshes
   if (fit && body.length && selected.kind !== "bbox") {
     map.fitBounds(planes.getLayers().map((m) => m.getLatLng()), { padding: [40, 40], maxZoom: 10 });
   }
@@ -239,23 +370,30 @@ $("draw").onclick = () => {
   $("draw").classList.toggle("on", drawing);
   $("draw").textContent = drawing ? "Drag on the map… (click to cancel)" : "▭ Draw area on map";
   map.getContainer().classList.toggle("drawing", drawing);
-  drawing ? map.dragging.disable() : map.dragging.enable();
+  for (const h of [map.dragging, map.touchZoom, map.boxZoom, map.doubleClickZoom]) drawing ? h.disable() : h.enable();
+  if (drawing) start = null;
 };
 
-map.on("mousedown", (e) => {
-  if (!drawing) return;
-  start = e.latlng;
+// Pointer events, so drawing works with a finger on phones as well as a mouse.
+const box = map.getContainer();
+const latlngOf = (e) => map.mouseEventToLatLng(e);
+
+box.addEventListener("pointerdown", (e) => {
+  if (!drawing || e.target.closest(".leaflet-control")) return;
+  e.preventDefault();
+  try { box.setPointerCapture(e.pointerId); } catch {}   // keeps the drag even if the finger leaves the map
+  start = latlngOf(e);
   if (drawn) map.removeLayer(drawn);
   drawn = L.rectangle([start, start], { color: "#1f4e79", weight: 2, dashArray: "4" }).addTo(map);
 });
 
-map.on("mousemove", (e) => {
-  if (drawing && start) drawn.setBounds([start, e.latlng]);
+box.addEventListener("pointermove", (e) => {
+  if (drawing && start) drawn.setBounds([start, latlngOf(e)]);
 });
 
-map.on("mouseup", (e) => {
+box.addEventListener("pointerup", (e) => {
   if (!drawing || !start) return;
-  const b = L.latLngBounds(start, e.latlng);
+  const b = L.latLngBounds(start, latlngOf(e));
   start = null;
   const r = (x) => x.toFixed(3);
   form.lamin.value = r(b.getSouth()); form.lamax.value = r(b.getNorth());
@@ -296,7 +434,24 @@ form.onsubmit = (e) => {
   createWatch(body);
 };
 
+// The saved watch that covers the same thing as `body`, if any.
+function sameWatch(body) {
+  return allWatches.find((w) => w.kind === body.kind && (
+    body.kind === "airport" ? w.airport === String(body.airport).toUpperCase() :
+    body.kind === "aircraft" ? w.icao24 === String(body.icao24).toLowerCase() :
+    ["lamin", "lomin", "lamax", "lomax"].every((k) => w.bbox && w.bbox[k] === body.bbox[k])));
+}
+
 async function createWatch(body) {
+  // Already saved (e.g. a second click): show that watch instead of a copy.
+  const existing = sameWatch(body);
+  if (existing) { select(existing); say(`"${existing.name}" is already saved.`); return; }
+  if (creating) return;
+  creating = true;
+  try { await postWatch(body); } finally { creating = false; }
+}
+
+async function postWatch(body) {
   let res, data;
   try {
     ({ res, data } = await api("/watches", {
@@ -308,6 +463,7 @@ async function createWatch(body) {
   }
   if (res.status === 201) {
     form.reset(); form.kind.onchange(); clearDrawn();
+    if (window.matchMedia("(max-width: 700px)").matches) $("newbox").open = false;
     await loadWatches();
     select(data);
   } else {

@@ -137,7 +137,7 @@ Project `dsai523-510708`, region `europe-west1` (same as Cloud SQL).
 # 1. Build and push the image to Artifact Registry
 #    (use the same tag as `image:` in k8s/deployment.yaml)
 gcloud artifacts repositories create flightwatch --repository-format=docker --location=europe-west1
-gcloud builds submit --tag europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v4
+gcloud builds submit --tag europe-west1-docker.pkg.dev/dsai523-510708/flightwatch/api:v5
 
 # 2. Create the cluster (Autopilot has Workload Identity switched on)
 gcloud container clusters create-auto flightwatch --region=europe-west1
