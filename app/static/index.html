@@ -126,6 +126,7 @@ let area = null, selected = null, timer = null;
 // watch's stored history and from our own refreshes. Used to point the plane icon.
 let seen = {};
 let openIcao = null;
+const HOVER = window.matchMedia("(hover: hover)").matches;
 let allWatches = [];   // last list from GET /watches
 let creating = false;  // a POST /watches is on its way   // aircraft whose details popup is open
 
@@ -326,10 +327,13 @@ async function showAircraft(fit) {
     const list = (seen[a.icao24] ||= []);
     list.unshift(now);
     list.length = Math.min(list.length, 20);
-    marker
+    // Hover tooltip only where there is a mouse; on touch screens a tap would
+    // open it together with the details popup.
+    if (HOVER) marker
       .bindTooltip(`<b>${escapeHtml(a.callsign || a.icao24)}</b><br>` +
                    `${a.altitude != null ? Math.round(a.altitude) + " m" : "on ground"}` +
-                   `${a.velocity != null ? ", " + Math.round(a.velocity * 3.6) + " km/h" : ""}`)
+                   `${a.velocity != null ? ", " + Math.round(a.velocity * 3.6) + " km/h" : ""}`);
+    marker
       .bindPopup(() => planePopup(a))
       .on("popupopen", () => { openIcao = a.icao24; })
       .on("popupclose", () => { if (openIcao === a.icao24) openIcao = null; })
