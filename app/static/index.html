@@ -129,7 +129,7 @@ let openIcao = null;
 let allWatches = [];   // last list from GET /watches
 let creating = false;  // a POST /watches is on its way   // aircraft whose details popup is open
 
-// Details for a clicked aircraft. Text can be selected and copied; the button
+// Details for a clicked aircraft. The text can be selected and copied; the button
 // saves a watch that follows this aircraft by its ICAO24 address.
 function planePopup(a) {
   const div = document.createElement("div");
@@ -144,16 +144,10 @@ function planePopup(a) {
     `</table>`;
   const btns = document.createElement("div");
   btns.className = "btns";
-  const copy = document.createElement("button");
-  copy.textContent = "Copy flight no.";
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(a.callsign || a.icao24); copy.textContent = "Copied ✓"; }
-    catch { copy.textContent = "Select the text to copy"; }
-  };
   const follow = document.createElement("button");
   follow.textContent = "Watch this aircraft";
   follow.onclick = () => createWatch({ name: a.callsign || a.icao24, kind: "aircraft", icao24: a.icao24 });
-  btns.append(copy, follow);
+  btns.append(follow);
   div.appendChild(btns);
   return div;
 }
