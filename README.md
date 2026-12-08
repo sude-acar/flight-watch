@@ -12,6 +12,41 @@ stored in a cloud database.
 > 1.69 %, with no server errors or pod restarts in the final run
 > (see [loadtest/RESULTS.md](loadtest/RESULTS.md)). `/aircraft` returns **live** data
 > from **adsb.lol**; OpenSky blocks GCP, see "Flight data sources".
+> The GKE cluster and Cloud SQL were shut down on 2026-12-08 to stop costs;
+> "Deploy to GKE" below brings the service back.
+
+## Web page
+
+The page at `/` is a small front end on the same JSON endpoints a script would use.
+
+| Fold the panel, zoom in, open an aircraft | Draw an area to watch |
+|---|---|
+| ![Panel folds to a title card; clicking an aircraft shows its flight number, ICAO24, altitude, speed and position](docs/tour.gif) | ![Dragging on the map fills the bounding box fields](docs/draw-area.gif) |
+
+- Aircraft with a recent earlier position are drawn as a plane pointing where it is
+  heading; the rest are circles.
+- Clicking an aircraft shows its details (selectable text) and a **Watch this aircraft**
+  button that saves a watch by its ICAO24 address. Saving a watch that already exists
+  selects it instead of adding a copy.
+- The panel folds to a small title card so the map gets the whole screen. On phones the
+  area can be drawn with a finger.
+
+<div align="center">
+<table>
+  <tr><th>Aircraft details</th></tr>
+  <tr><td align="center"><img src="docs/aircraft-details.png" alt="Aircraft details popup on the map" width="760"></td></tr>
+  <tr><td align="center">Clicking a plane opens its flight number, ICAO24, altitude, speed and position, with a <b>Watch this aircraft</b> button.</td></tr>
+</table>
+<br>
+<table>
+  <tr><th>Phone: panel open</th><th>Phone: panel folded</th></tr>
+  <tr>
+    <td align="center"><img src="docs/mobile-panel.png" alt="Phone layout with the panel open above the map" width="300"></td>
+    <td align="center"><img src="docs/mobile-folded.png" alt="Phone layout with the panel folded to a title card" width="300"></td>
+  </tr>
+  <tr><td align="center">The form sits above the map.</td><td align="center">Only the title card stays; the map fills the screen.</td></tr>
+</table>
+</div>
 
 ## Architecture
 
@@ -20,6 +55,8 @@ user ──HTTP──> load balancer ──> Flask pods on GKE (autoscaled) ─�
                                           │
                                           └──> adsb.lol API (FLIGHT_SOURCE; OpenSky optional)
 ```
+
+![Flight Watch architecture: users reach a load balancer, which spreads requests over 2–6 stateless Flask pods on GKE Autopilot; pods use Cloud SQL (via the connector and Workload Identity) for watches, history and the shared cache, and call adsb.lol only on a cache miss. Images are built with Cloud Build and stored in Artifact Registry.](docs/architecture.svg)
 
 The pods are stateless. Watches and aircraft snapshots live in Cloud SQL, which also
 acts as the cache for flight data responses, so every pod sees the same data.
